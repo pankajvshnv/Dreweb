@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Chatbot</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: "Source Sans Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #ffffff;
+      color: #31333f;
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 740px;
+      margin: 0 auto;
+      padding: 32px 20px 100px;
+      flex: 1;
+    }
+
+    .header {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      padding-bottom: 14px;
+      border-bottom: 1px solid #e6eaf1;
+      margin-bottom: 20px;
+    }
+
+    h1 {
+      font-size: 1.75rem;
+      font-weight: 700;
+      color: #31333f;
+    }
+
+    .clear-btn {
+      background: #ffffff;
+      border: 1px solid #d5dae5;
+      color: #31333f;
+      padding: 5px 12px;
+      border-radius: 6px;
+      font-size: 0.85rem;
+      cursor: pointer;
+    }
+
+    .clear-btn:hover {
+      border-color: #ff4b4b;
+      color: #ff4b4b;
+    }
+
+    .messages {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .row {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      padding: 12px 14px;
+      border-radius: 8px;
+    }
+
+    .row.bot {
+      background: #f0f2f6;
+    }
+
+    .row.user {
+      background: #ffffff;
+      border: 1px solid #e6eaf1;
+    }
+
+    .avatar {
+      width: 30px;
+      height: 30px;
+      border-radius: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.78rem;
+      font-weight: 700;
+      flex-shrink: 0;
+      color: #ffffff;
+    }
+
+    .row.bot .avatar {
+      background: #ff4b4b;
+    }
+
+    .row.user .avatar {
+      background: #31333f;
+    }
+
+    .content {
+      font-size: 0.98rem;
+      line-height: 1.55;
+      white-space: pre-wrap;
+      word-break: break-word;
+      padding-top: 3px;
+    }
+
+    .input-wrap {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      background: #ffffff;
+      border-top: 1px solid #e6eaf1;
+      padding: 14px 20px;
+    }
+
+    .chat-form {
+      max-width: 700px;
+      margin: 0 auto;
+      display: flex;
+      gap: 8px;
+      background: #f0f2f6;
+      border: 1px solid #d5dae5;
+      border-radius: 8px;
+      padding: 6px 8px;
+    }
+
+    .chat-form:focus-within {
+      border-color: #ff4b4b;
+    }
+
+    .chat-form input {
+      flex: 1;
+      border: none;
+      background: transparent;
+      font-size: 0.96rem;
+      color: #31333f;
+      padding: 6px 8px;
+      outline: none;
+    }
+
+    .chat-form button {
+      background: #ff4b4b;
+      color: #ffffff;
+      border: none;
+      border-radius: 6px;
+      padding: 7px 14px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .chat-form button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h1>AI Chatbot</h1>
+      <button class="clear-btn" onclick="resetChat()">Clear</button>
+    </div>
+
+    <div id="messages" class="messages">
+      <div class="row bot">
+        <div class="avatar">AI</div>
+        <div class="content">Hello! Ask me about our services, pricing, or let me know if you want to start a project.</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="input-wrap">
+    <form id="chatForm" class="chat-form">
+      <input id="chatInput" type="text" placeholder="Your message..." autocomplete="off" required />
+      <button id="sendBtn" type="submit">Send</button>
+    </form>
+  </div>
+
+  <script>
+    const WEBHOOK_URL = "https://n8n.dreweb.online/webhook/chatbot";
+
+    function createSessionId() {
+      const id = "sess_" + Math.random().toString(36).slice(2) + Date.now().toString(36);
+      localStorage.setItem("project_chat_session", id);
+      return id;
+    }
+
+    let sessionId = localStorage.getItem("project_chat_session") || createSessionId();
+
+    const messagesEl = document.getElementById("messages");
+    const formEl = document.getElementById("chatForm");
+    const inputEl = document.getElementById("chatInput");
+    const sendBtn = document.getElementById("sendBtn");
+
+    function addMessage(text, role) {
+      const row = document.createElement("div");
+      row.className = "row " + role;
+
+      const avatar = document.createElement("div");
+      avatar.className = "avatar";
+      avatar.textContent = role === "bot" ? "AI" : "You";
+
+      const content = document.createElement("div");
+      content.className = "content";
+      content.textContent = text;
+
+      row.appendChild(avatar);
+      row.appendChild(content);
+      messagesEl.appendChild(row);
+      window.scrollTo(0, document.body.scrollHeight);
+      return content;
+    }
+
+    async function sendMessage(text) {
+      const trimmed = text.trim();
+      if (!trimmed) return;
+
+      addMessage(trimmed, "user");
+      inputEl.value = "";
+      inputEl.disabled = true;
+      sendBtn.disabled = true;
+
+      const botContent = addMessage("Thinking...", "bot");
+
+      try {
+        const res = await fetch(WEBHOOK_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sessionId, message: trimmed })
+        });
+
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const data = await res.json();
+        botContent.textContent = data.reply || data.output || "Thanks! Our team will be in touch.";
+      } catch (err) {
+        botContent.textContent = "Error: Could not reach " + WEBHOOK_URL;
+      } finally {
+        inputEl.disabled = false;
+        sendBtn.disabled = false;
+        inputEl.focus();
+      }
+    }
+
+    function resetChat() {
+      sessionId = createSessionId();
+      messagesEl.innerHTML = `
+        <div class="row bot">
+          <div class="avatar">AI</div>
+          <div class="content">Hello! Ask me about our services, pricing, or let me know if you want to start a project.</div>
+        </div>
+      `;
+      inputEl.focus();
+    }
+
+    formEl.addEventListener("submit", (e) => {
+      e.preventDefault();
+      sendMessage(inputEl.value);
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,478 @@
+cre{
+  "name": "Project Chatbot + Lead Capture (RAG)",
+  "nodes": [
+    {
+      "id": "n1",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "project-chatbot-webhook",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "chatbot",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "*"
+        }
+      }
+    },
+    {
+      "id": "n2",
+      "name": "AI Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [
+        260,
+        0
+      ],
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.body.message }}",
+        "options": {
+          "systemMessage": "You are the friendly website assistant for Nova Tech Solutions.\n1. Answer questions about the company, services, pricing and process ONLY using the company_info tool. If the answer is not there, say you are not sure and offer to have the team follow up. Never invent prices or facts.\n2. Keep replies short (2 to 4 sentences), warm and plain.\n3. If the visitor shows interest in a service (wants a quote, a demo, a call, or to hire us), start collecting lead details conversationally, one question at a time: full name, email, which service they need, and optionally phone number and a short note about the project.\n4. Once you have at least name, email and service, call the save_lead tool exactly once, then confirm that the team will contact them soon. Do not call save_lead twice for the same person.\n5. Never ask for passwords, card numbers or other sensitive data."
+        }
+      }
+    },
+    {
+      "id": "n3",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        620,
+        0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"reply\": $json.output } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "n4",
+      "name": "Groq Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "typeVersion": 1,
+      "position": [
+        100,
+        260
+      ],
+      "parameters": {
+        "model": "llama-3.3-70b-versatile",
+        "options": {
+          "temperature": 0.3
+        }
+      },
+      "credentials": {
+        "groqApi": {
+          "id": "",
+          "name": "Groq account"
+        }
+      }
+    },
+    {
+      "id": "n5",
+      "name": "Chat Memory",
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        280,
+        260
+      ],
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $('Webhook').item.json.body.sessionId }}",
+        "contextWindowLength": 10
+      }
+    },
+    {
+      "id": "n6",
+      "name": "company_info",
+      "type": "@n8n/n8n-nodes-langchain.toolVectorStore",
+      "typeVersion": 1,
+      "position": [
+        460,
+        260
+      ],
+      "parameters": {
+        "name": "company_info",
+        "description": "Use this to look up facts about the company: what it does, services, pricing, process, support hours and contact details.",
+        "topK": 4
+      }
+    },
+    {
+      "id": "n7",
+      "name": "Knowledge Base (retrieve)",
+      "type": "@n8n/n8n-nodes-langchain.vectorStoreInMemory",
+      "typeVersion": 1.3,
+      "position": [
+        460,
+        480
+      ],
+      "parameters": {
+        "mode": "retrieve",
+        "memoryKey": {
+          "__rl": true,
+          "value": "project_company_kb",
+          "mode": "list",
+          "cachedResultName": "project_company_kb"
+        }
+      }
+    },
+    {
+      "id": "n8",
+      "name": "Gemini Embeddings (query)",
+      "type": "@n8n/n8n-nodes-langchain.embeddingsGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        460,
+        700
+      ],
+      "parameters": {
+        "modelName": "models/gemini-embedding-001"
+      },
+      "credentials": {
+        "googlePalmApi": {
+          "id": "",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "id": "n9",
+      "name": "Groq for Tool",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "typeVersion": 1,
+      "position": [
+        700,
+        480
+      ],
+      "parameters": {
+        "model": "llama-3.3-70b-versatile",
+        "options": {
+          "temperature": 0.2
+        }
+      },
+      "credentials": {
+        "groqApi": {
+          "id": "",
+          "name": "Groq account"
+        }
+      }
+    },
+    {
+      "id": "n10",
+      "name": "save_lead",
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.5,
+      "position": [
+        700,
+        260
+      ],
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Save a new sales lead to the Leads sheet. Call once after collecting name, email and service.",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "PASTE_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Leads",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Timestamp": "={{ $now.toISO() }}",
+            "Name": "={{ $fromAI('name','Customer full name') }}",
+            "Email": "={{ $fromAI('email','Customer email address') }}",
+            "Phone": "={{ $fromAI('phone','Customer phone number, empty if not given') }}",
+            "Service": "={{ $fromAI('service','Service the customer needs') }}",
+            "Notes": "={{ $fromAI('notes','Short summary of what the customer wants') }}"
+          },
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "id": "i1",
+      "name": "Run once to load knowledge",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        1100
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "i2",
+      "name": "Company Knowledge (edit me)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        260,
+        1100
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a1",
+              "name": "text",
+              "value": "About Nova Tech Solutions: Nova Tech Solutions is a software and AI company based in Indore, India. We help small and mid-size businesses build websites, AI chatbots, workflow automation and data dashboards.\n\nServices:\n1. Web Development: business websites, landing pages and web apps. Typical delivery 2 to 4 weeks.\n2. AI Chatbots: chatbots trained on your own documents (RAG) that answer customer questions 24/7 and capture leads.\n3. Workflow Automation: n8n based automation connecting CRM, email, WhatsApp, Google Sheets and databases.\n4. Data Analytics: Python and SQL dashboards and reports.\n\nPricing: projects start from INR 15,000 for a landing page and INR 40,000 for an AI chatbot. Final price depends on scope. A free 30 minute consultation is offered.\n\nSupport: Monday to Saturday, 10 AM to 7 PM IST. Email: hello@example.com. Phone: +91-00000-00000.\n\nProcess: discovery call, proposal, build, review, launch, 30 days free support.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "i3",
+      "name": "Knowledge Base (insert)",
+      "type": "@n8n/n8n-nodes-langchain.vectorStoreInMemory",
+      "typeVersion": 1.3,
+      "position": [
+        520,
+        1100
+      ],
+      "parameters": {
+        "mode": "insert",
+        "memoryKey": {
+          "__rl": true,
+          "value": "project_company_kb",
+          "mode": "list",
+          "cachedResultName": "project_company_kb"
+        },
+        "clearStore": true
+      }
+    },
+    {
+      "id": "i4",
+      "name": "Document Loader",
+      "type": "@n8n/n8n-nodes-langchain.documentDefaultDataLoader",
+      "typeVersion": 1,
+      "position": [
+        620,
+        1320
+      ],
+      "parameters": {
+        "dataType": "json",
+        "jsonMode": "expressionData",
+        "jsonData": "={{ $json.text }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "i5",
+      "name": "Text Splitter",
+      "type": "@n8n/n8n-nodes-langchain.textSplitterRecursiveCharacterTextSplitter",
+      "typeVersion": 1,
+      "position": [
+        620,
+        1520
+      ],
+      "parameters": {
+        "chunkSize": 600,
+        "chunkOverlap": 80,
+        "options": {}
+      }
+    },
+    {
+      "id": "i6",
+      "name": "Gemini Embeddings (ingest)",
+      "type": "@n8n/n8n-nodes-langchain.embeddingsGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        420,
+        1320
+      ],
+      "parameters": {
+        "modelName": "models/gemini-embedding-001"
+      },
+      "credentials": {
+        "googlePalmApi": {
+          "id": "",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chat Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "company_info": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "save_lead": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Knowledge Base (retrieve)": {
+      "ai_vectorStore": [
+        [
+          {
+            "node": "company_info",
+            "type": "ai_vectorStore",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Embeddings (query)": {
+      "ai_embedding": [
+        [
+          {
+            "node": "Knowledge Base (retrieve)",
+            "type": "ai_embedding",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq for Tool": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "company_info",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run once to load knowledge": {
+      "main": [
+        [
+          {
+            "node": "Company Knowledge (edit me)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Company Knowledge (edit me)": {
+      "main": [
+        [
+          {
+            "node": "Knowledge Base (insert)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Document Loader": {
+      "ai_document": [
+        [
+          {
+            "node": "Knowledge Base (insert)",
+            "type": "ai_document",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Text Splitter": {
+      "ai_textSplitter": [
+        [
+          {
+            "node": "Document Loader",
+            "type": "ai_textSplitter",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Embeddings (ingest)": {
+      "ai_embedding": [
+        [
+          {
+            "node": "Knowledge Base (insert)",
+            "type": "ai_embedding",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
